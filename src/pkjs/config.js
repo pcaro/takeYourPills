@@ -108,13 +108,14 @@ module.exports = [
       {
         type: 'input',
         messageKey: 'CFG_BLISTER_REMAINING',
-        defaultValue: '28',
+        defaultValue: '',
         label: 'Pastillas restantes',
-        description: 'Cantidad actual de pastillas disponibles en el blister',
+        description: 'Déjalo vacío para no cambiar el conteo actual del reloj',
         attributes: {
           type: 'number',
           min: 0,
-          max: 255
+          max: 255,
+          placeholder: 'Sin cambios'
         }
       },
       {

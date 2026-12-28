@@ -87,26 +87,39 @@ function sendHaSyncAck() {
   );
 }
 
+function isValidWebhookUrl(url) {
+  return typeof url === 'string' && /^https?:\/\//i.test(url);
+}
+
 function postHomeAssistantWebhook(url, body) {
-  var xhr = new XMLHttpRequest();
-  xhr.open('POST', url, true);
-  xhr.timeout = HA_TIMEOUT_MS;
-  xhr.setRequestHeader('Content-Type', 'application/json');
-  xhr.onload = function() {
-    if (xhr.status >= 200 && xhr.status < 300) {
-      console.log('HA webhook delivered: ' + body.event + ' (HTTP ' + xhr.status + ')');
-      sendHaSyncAck();
-    } else {
-      console.log('HA webhook rejected: HTTP ' + xhr.status);
-    }
-  };
-  xhr.onerror = function() {
-    console.log('HA webhook network error');
-  };
-  xhr.ontimeout = function() {
-    console.log('HA webhook timed out');
-  };
-  xhr.send(JSON.stringify(body));
+  if (!isValidWebhookUrl(url)) {
+    console.log('Warning: Invalid HA webhook URL, skipping request');
+    return;
+  }
+
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = HA_TIMEOUT_MS;
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function() {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        console.log('HA webhook delivered: ' + body.event + ' (HTTP ' + xhr.status + ')');
+        sendHaSyncAck();
+      } else {
+        console.log('HA webhook rejected: HTTP ' + xhr.status);
+      }
+    };
+    xhr.onerror = function() {
+      console.log('HA webhook network error');
+    };
+    xhr.ontimeout = function() {
+      console.log('HA webhook timed out');
+    };
+    xhr.send(JSON.stringify(body));
+  } catch (err) {
+    console.log('HA webhook request error: ' + err);
+  }
 }
 
 Pebble.addEventListener('ready', function() {
@@ -132,6 +145,9 @@ Pebble.addEventListener('webviewclosed', function(e) {
 
   var haUrlRaw = getSetting(settings, 'HA_WEBHOOK_URL', '');
   var haUrl = (typeof haUrlRaw === 'string') ? haUrlRaw.trim() : '';
+  if (haUrl !== '' && !isValidWebhookUrl(haUrl)) {
+    console.log('Warning: Invalid HA webhook URL configured');
+  }
   localStorage.setItem(HA_URL_STORAGE_KEY, haUrl);
 
   var dict = {};
@@ -146,9 +162,16 @@ Pebble.addEventListener('webviewclosed', function(e) {
   dict[keys.CFG_BLISTER_LOW_THRESH] = parseIntOrDefault(getSetting(settings, 'CFG_BLISTER_LOW_THRESH', 4), 4);
 
   var remainingRaw = getSetting(settings, 'CFG_BLISTER_REMAINING', '');
-  var remainingVal = parseIntOrDefault(remainingRaw, -1);
-  if (remainingVal >= 0) {
-    dict[keys.CFG_BLISTER_REMAINING] = remainingVal;
+  var remainingStr = (remainingRaw === null || typeof remainingRaw === 'undefined')
+    ? ''
+    : String(remainingRaw).trim();
+  if (remainingStr !== '') {
+    if (/^\d+$/.test(remainingStr)) {
+      var remainingVal = parseInt(remainingStr, 10);
+      if (remainingVal >= 0 && remainingVal <= 255) {
+        dict[keys.CFG_BLISTER_REMAINING] = remainingVal;
+      }
+    }
   }
 
   Pebble.sendAppMessage(
@@ -160,6 +183,10 @@ Pebble.addEventListener('webviewclosed', function(e) {
       console.log('Failed to send settings to watch: ' + JSON.stringify(err));
     }
   );
+
+  if (remainingStr !== '') {
+    clay.setSettings('CFG_BLISTER_REMAINING', '');
+  }
 });
 
 Pebble.addEventListener('appmessage', function(e) {

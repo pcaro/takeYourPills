@@ -187,7 +187,7 @@ static void prv_select_click(MenuLayer *menu_layer, MenuIndex *cell_index, void 
 
     case SETTINGS_ROW_ADD_PACK: {
       char body[96];
-      snprintf(body, sizeof(body), "Sumar %u pastillas al blister actual (%u)?",
+      snprintf(body, sizeof(body), "¿Sumar %u pastillas al blister actual (%u)?",
                (unsigned)app_ctx->cfg.blister_size, (unsigned)app_ctx->st.blister_remaining);
       win_confirm_push("Sumar blister", body, "Sumar", prv_confirm_add_pack_cb, NULL);
       break;

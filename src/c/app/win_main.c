@@ -401,7 +401,7 @@ static void prv_select_click(MenuLayer *menu_layer, MenuIndex *cell_index, void 
         pill_format_time_hm(last_ts, hm, sizeof(hm));
         char body[96];
         snprintf(body, sizeof(body), "Última a las %s. ¿Tomar otra?", hm);
-        win_confirm_push("Doble toma?", body, "Sí, tomar", prv_confirm_take_cb, NULL);
+        win_confirm_push("¿Doble toma?", body, "Sí, tomar", prv_confirm_take_cb, NULL);
       } else {
         app_ctx_record_dose(PILL_SOURCE_MANUAL);
         vibes_short_pulse();
@@ -419,14 +419,14 @@ static void prv_select_click(MenuLayer *menu_layer, MenuIndex *cell_index, void 
         char hm[8];
         pill_format_time_hm(app_ctx->log.entries[log_count - 1].timestamp, hm, sizeof(hm));
         char body[96];
-        snprintf(body, sizeof(body), "Borrar toma de las %s y sumar 1 al blister?", hm);
+        snprintf(body, sizeof(body), "¿Borrar toma de las %s y sumar 1 al blister?", hm);
         win_confirm_push("Deshacer toma", body, "Deshacer", prv_confirm_undo_cb, NULL);
       }
       break;
 
     case MAIN_ROW_BLISTER: {
       char body[96];
-      snprintf(body, sizeof(body), "Reiniciar contador a %u pastillas?",
+      snprintf(body, sizeof(body), "¿Reiniciar contador a %u pastillas?",
                (unsigned)app_ctx->cfg.blister_size);
       win_confirm_push("Nuevo blister", body, "Reiniciar", prv_confirm_refill_cb, NULL);
       break;

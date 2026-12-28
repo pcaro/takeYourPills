@@ -98,8 +98,8 @@ static void prv_window_load(Window *window) {
 
   // Body text in middle area
   const int16_t body_x = PBL_IF_ROUND_ELSE(16, 10);
-  const int16_t body_y = header_h + PBL_IF_ROUND_ELSE(8, 10);
-  const int16_t body_h = bounds.size.h - header_h - footer_h - PBL_IF_ROUND_ELSE(16, 20);
+  const int16_t body_y = header_h + 22;
+  const int16_t body_h = bounds.size.h - header_h - footer_h - 32;
   data->body_layer = text_layer_create(GRect(body_x, body_y, bounds.size.w - 2 * body_x, body_h));
   text_layer_set_background_color(data->body_layer, GColorClear);
   text_layer_set_text_color(data->body_layer, GColorBlack);

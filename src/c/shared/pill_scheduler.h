@@ -25,7 +25,7 @@ bool pill_is_double_dose_risk(const PillLog *log, const PillConfig *cfg, int32_t
 void pill_snooze_manual(PillState *st, const PillConfig *cfg, PillLocalTime now,
                         uint16_t snooze_min);
 void pill_handle_ignored_alert(PillState *st, const PillConfig *cfg, PillLocalTime now);
-void pill_handle_quiet_defer(PillState *st, PillLocalTime now);
+void pill_handle_quiet_defer(PillState *st, const PillConfig *cfg, PillLocalTime now);
 
 void pill_refill_blister(PillState *st, const PillConfig *cfg, int32_t now_ts, bool add_pack);
 void pill_adjust_blister(PillState *st, int delta);

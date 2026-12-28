@@ -30,7 +30,13 @@ typedef struct {
   bool is_preview;
   bool handled;
   uint16_t snooze_minutes;
+  int32_t preview_next_due;
+  uint8_t preview_blister_remaining;
+  bool preview_blister_low;
 } AlertWindowData;
+
+static bool s_alert_active = false;
+static Window *s_alert_window = NULL;
 
 static void prv_cancel_timer(AlertWindowData *data) {
   if (data && data->timer) {
@@ -297,17 +303,21 @@ static void prv_draw_active(GContext *ctx, GRect bounds, const AlertWindowData *
 #endif
 }
 
-static void prv_draw_taken_toast(GContext *ctx, GRect bounds) {
+static void prv_draw_taken_toast(GContext *ctx, GRect bounds, const AlertWindowData *data) {
   AppContext *app_ctx = app_ctx_get();
-  bool blister_low = pill_is_blister_low(&app_ctx->st, &app_ctx->cfg);
+  int32_t next_due = data->is_preview ? data->preview_next_due : app_ctx->st.next_due;
+  uint8_t remaining =
+      data->is_preview ? data->preview_blister_remaining : app_ctx->st.blister_remaining;
+  bool blister_low = data->is_preview ? data->preview_blister_low
+                                      : pill_is_blister_low(&app_ctx->st, &app_ctx->cfg);
 
   graphics_context_set_fill_color(ctx, GColorIslamicGreen);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
   char next_buf[32];
-  if (app_ctx->st.next_due > 0) {
+  if (next_due > 0) {
     char hm[8];
-    pill_format_time_hm(app_ctx->st.next_due, hm, sizeof(hm));
+    pill_format_time_hm(next_due, hm, sizeof(hm));
     snprintf(next_buf, sizeof(next_buf), "Próx: %s", hm);
   } else {
     snprintf(next_buf, sizeof(next_buf), "Completado hoy");
@@ -328,12 +338,13 @@ static void prv_draw_taken_toast(GContext *ctx, GRect bounds) {
   if (blister_low) {
     GRect badge_rect = PBL_IF_ROUND_ELSE(GRect(54, 178, 152, 34),
                                          GRect(14, 152, bounds.size.w - 28, 36));
-    prv_draw_low_blister_badge(ctx, badge_rect, app_ctx->st.blister_remaining);
+    prv_draw_low_blister_badge(ctx, badge_rect, remaining);
   }
 }
 
 static void prv_draw_snoozed_toast(GContext *ctx, GRect bounds, const AlertWindowData *data) {
   AppContext *app_ctx = app_ctx_get();
+  int32_t next_due = data->is_preview ? data->preview_next_due : app_ctx->st.next_due;
 
   graphics_context_set_fill_color(ctx, GColorCobaltBlue);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
@@ -347,9 +358,9 @@ static void prv_draw_snoozed_toast(GContext *ctx, GRect bounds, const AlertWindo
   }
 
   char next_buf[32];
-  if (app_ctx->st.next_due > 0) {
+  if (next_due > 0) {
     char hm[8];
-    pill_format_time_hm(app_ctx->st.next_due, hm, sizeof(hm));
+    pill_format_time_hm(next_due, hm, sizeof(hm));
     snprintf(next_buf, sizeof(next_buf), "Próx: %s", hm);
   } else {
     snprintf(next_buf, sizeof(next_buf), "Silencio (noche)");
@@ -377,7 +388,7 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
 
   switch (data->mode) {
     case ALERT_MODE_TAKEN:
-      prv_draw_taken_toast(ctx, bounds);
+      prv_draw_taken_toast(ctx, bounds, data);
       break;
     case ALERT_MODE_SNOOZED:
       prv_draw_snoozed_toast(ctx, bounds, data);
@@ -400,6 +411,13 @@ static void prv_on_snooze_done(uint16_t minutes, void *ctx) {
   data->handled = true;
   data->mode = ALERT_MODE_SNOOZED;
   data->snooze_minutes = minutes;
+  if (data->is_preview) {
+    AppContext *app_ctx = app_ctx_get();
+    PillState sim_st = app_ctx->st;
+    PillLocalTime now = pill_time_now();
+    pill_snooze_manual(&sim_st, &app_ctx->cfg, now, minutes);
+    data->preview_next_due = sim_st.next_due;
+  }
   if (data->canvas_layer) {
     layer_mark_dirty(data->canvas_layer);
   }
@@ -414,7 +432,7 @@ static void prv_up_click_handler(ClickRecognizerRef recognizer, void *context) {
   }
   prv_cancel_timer(data);
   vibes_cancel();
-  win_snooze_push(prv_on_snooze_done, data);
+  win_snooze_push(data->is_preview, prv_on_snooze_done, data);
 }
 
 static void prv_select_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -428,7 +446,18 @@ static void prv_select_click_handler(ClickRecognizerRef recognizer, void *contex
 
   data->handled = true;
   data->mode = ALERT_MODE_TAKEN;
-  app_ctx_record_dose(PILL_SOURCE_ALERT);
+  if (data->is_preview) {
+    AppContext *app_ctx = app_ctx_get();
+    PillState sim_st = app_ctx->st;
+    PillLog sim_log = app_ctx->log;
+    PillLocalTime now = pill_time_now();
+    pill_record_dose(&sim_st, &app_ctx->cfg, &sim_log, now, PILL_SOURCE_ALERT);
+    data->preview_next_due = sim_st.next_due;
+    data->preview_blister_remaining = sim_st.blister_remaining;
+    data->preview_blister_low = pill_is_blister_low(&sim_st, &app_ctx->cfg);
+  } else {
+    app_ctx_record_dose(PILL_SOURCE_ALERT);
+  }
 
   if (data->canvas_layer) {
     layer_mark_dirty(data->canvas_layer);
@@ -449,14 +478,12 @@ static void prv_down_click_handler(ClickRecognizerRef recognizer, void *context)
   bool is_preview = data->is_preview;
   Window *win = data->window;
 
-  app_ctx_clear_pending_alert();
-
   if (is_preview) {
+    window_stack_remove(win, true);
+  } else {
+    app_ctx_handle_ignored();
     window_stack_pop_all(false);
     win_main_push();
-  } else {
-    win_main_push();
-    window_stack_remove(win, false);
   }
 }
 
@@ -548,15 +575,36 @@ static void prv_window_unload(Window *window) {
   if (data) {
     prv_cancel_timer(data);
     vibes_cancel();
+    if (!data->handled && !data->is_preview) {
+      data->handled = true;
+      app_ctx_handle_ignored();
+    }
     if (data->canvas_layer) {
       layer_destroy(data->canvas_layer);
     }
     free(data);
   }
+  if (s_alert_window == window) {
+    s_alert_window = NULL;
+    s_alert_active = false;
+  }
   window_destroy(window);
 }
 
 void win_alert_push(bool is_preview) {
+  if (s_alert_active) {
+    if (!is_preview && s_alert_window && window_stack_get_top_window() == s_alert_window) {
+      AlertWindowData *existing = (AlertWindowData *)window_get_user_data(s_alert_window);
+      if (existing && existing->is_preview) {
+        window_stack_remove(s_alert_window, false);
+      } else {
+        return;
+      }
+    } else {
+      return;
+    }
+  }
+
   AlertWindowData *data = calloc(1, sizeof(AlertWindowData));
   if (!data) {
     return;
@@ -569,6 +617,9 @@ void win_alert_push(bool is_preview) {
     free(data);
     return;
   }
+
+  s_alert_active = true;
+  s_alert_window = data->window;
 
   window_set_user_data(data->window, data);
   window_set_window_handlers(data->window, (WindowHandlers){

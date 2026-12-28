@@ -23,7 +23,20 @@ static void prv_evaluate(void) {
     pill_storage_save_state(&s_st);
   }
   if (res.should_launch_alert) {
+    AppWorkerMessage msg = {
+        .data0 = 0,
+        .data1 = 0,
+        .data2 = 0,
+    };
+    app_worker_send_message(WORKER_MSG_ALERT_DUE, &msg);
     worker_launch_app();
+  } else if (res.state_changed) {
+    AppWorkerMessage msg = {
+        .data0 = 0,
+        .data1 = 0,
+        .data2 = 0,
+    };
+    app_worker_send_message(WORKER_MSG_STATE_CHANGED, &msg);
   }
 }
 

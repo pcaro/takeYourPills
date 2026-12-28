@@ -5,10 +5,14 @@
 #include "pill_scheduler.h"
 #include "pill_storage.h"
 
-#define APP_MSG_INBOX_SIZE  512
-#define APP_MSG_OUTBOX_SIZE 512
+#define APP_MSG_INBOX_SIZE       512
+#define APP_MSG_OUTBOX_SIZE      512
+#define WORKER_RESTART_POLL_MS   150
+#define WORKER_RESTART_MAX_TRIES 20
 
 static AppContext s_ctx;
+static AppTimer *s_worker_restart_timer = NULL;
+static uint8_t s_worker_restart_tries = 0;
 
 static int32_t prv_clamp_i32(int32_t val, int32_t min_val, int32_t max_val) {
   if (val < min_val) {
@@ -72,11 +76,66 @@ static void prv_notify_ui(void) {
   }
 }
 
+static void prv_reload_persisted(int32_t day_key, bool reload_log) {
+  pill_storage_load_all(&s_ctx.cfg, &s_ctx.st, reload_log ? &s_ctx.log : NULL, day_key);
+}
+
+static void prv_cancel_worker_restart_timer(void) {
+  if (s_worker_restart_timer) {
+    app_timer_cancel(s_worker_restart_timer);
+    s_worker_restart_timer = NULL;
+  }
+  s_worker_restart_tries = 0;
+}
+
+static void prv_worker_restart_poll_cb(void *context) {
+  (void)context;
+  s_worker_restart_timer = NULL;
+
+  if (!app_worker_is_running()) {
+    s_worker_restart_tries = 0;
+    app_worker_launch();
+    prv_notify_ui();
+    return;
+  }
+
+  s_worker_restart_tries++;
+  if (s_worker_restart_tries >= WORKER_RESTART_MAX_TRIES) {
+    s_worker_restart_tries = 0;
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Timed out waiting for worker to stop");
+    prv_notify_ui();
+    return;
+  }
+
+  s_worker_restart_timer =
+      app_timer_register(WORKER_RESTART_POLL_MS, prv_worker_restart_poll_cb, NULL);
+}
+
+static void prv_worker_msg_handler(uint16_t type, AppWorkerMessage *data) {
+  (void)data;
+  if (type == WORKER_MSG_STATE_CHANGED) {
+    PillLocalTime now = pill_time_now();
+    prv_reload_persisted(now.day_key, false);
+    prv_notify_ui();
+  } else if (type == WORKER_MSG_ALERT_DUE) {
+    PillLocalTime now = pill_time_now();
+    prv_reload_persisted(now.day_key, false);
+    if (s_ctx.on_alert) {
+      s_ctx.on_alert();
+    } else {
+      prv_notify_ui();
+    }
+  }
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   (void)context;
   if (!iter) {
     return;
   }
+
+  PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
 
   bool cfg_changed = false;
   bool state_changed = false;
@@ -197,6 +256,7 @@ void app_ctx_init(void) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "app_message_open failed: %d", (int)open_res);
   }
 
+  app_worker_message_subscribe(prv_worker_msg_handler);
   app_ctx_ensure_worker();
 
   if (s_ctx.st.sync_pending) {
@@ -205,7 +265,10 @@ void app_ctx_init(void) {
 }
 
 void app_ctx_deinit(void) {
+  prv_cancel_worker_restart_timer();
   s_ctx.on_change = NULL;
+  s_ctx.on_alert = NULL;
+  app_worker_message_unsubscribe();
   app_message_deregister_callbacks();
 }
 
@@ -215,6 +278,10 @@ AppContext *app_ctx_get(void) {
 
 void app_ctx_set_change_cb(AppCtxChangeCallback cb) {
   s_ctx.on_change = cb;
+}
+
+void app_ctx_set_alert_cb(AppCtxAlertCallback cb) {
+  s_ctx.on_alert = cb;
 }
 
 void app_ctx_try_sync_ha(void) {
@@ -247,6 +314,7 @@ void app_ctx_try_sync_ha(void) {
 
 void app_ctx_record_dose(uint8_t source) {
   PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, true);
   pill_record_dose(&s_ctx.st, &s_ctx.cfg, &s_ctx.log, now, source);
   pill_storage_save_log(&s_ctx.log);
   pill_storage_save_state(&s_ctx.st);
@@ -257,6 +325,7 @@ void app_ctx_record_dose(uint8_t source) {
 
 bool app_ctx_undo_last_dose(void) {
   PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, true);
   if (!pill_undo_last_dose(&s_ctx.st, &s_ctx.cfg, &s_ctx.log, now)) {
     return false;
   }
@@ -270,6 +339,7 @@ bool app_ctx_undo_last_dose(void) {
 
 void app_ctx_snooze_manual(uint16_t minutes) {
   PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
   pill_snooze_manual(&s_ctx.st, &s_ctx.cfg, now, minutes);
   pill_storage_save_state(&s_ctx.st);
   prv_notify_worker();
@@ -279,6 +349,7 @@ void app_ctx_snooze_manual(uint16_t minutes) {
 
 void app_ctx_handle_ignored(void) {
   PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
   pill_handle_ignored_alert(&s_ctx.st, &s_ctx.cfg, now);
   pill_storage_save_state(&s_ctx.st);
   prv_notify_worker();
@@ -288,18 +359,8 @@ void app_ctx_handle_ignored(void) {
 
 void app_ctx_handle_quiet_defer(void) {
   PillLocalTime now = pill_time_now();
-  pill_handle_quiet_defer(&s_ctx.st, now);
-  pill_storage_save_state(&s_ctx.st);
-  prv_notify_worker();
-  app_ctx_try_sync_ha();
-  prv_notify_ui();
-}
-
-void app_ctx_clear_pending_alert(void) {
-  if (!s_ctx.st.pending_alert) {
-    return;
-  }
-  s_ctx.st.pending_alert = false;
+  prv_reload_persisted(now.day_key, false);
+  pill_handle_quiet_defer(&s_ctx.st, &s_ctx.cfg, now);
   pill_storage_save_state(&s_ctx.st);
   prv_notify_worker();
   app_ctx_try_sync_ha();
@@ -308,6 +369,7 @@ void app_ctx_clear_pending_alert(void) {
 
 void app_ctx_refill_blister(bool add_pack) {
   PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
   pill_refill_blister(&s_ctx.st, &s_ctx.cfg, now.utc_ts, add_pack);
   pill_storage_save_state(&s_ctx.st);
   prv_notify_worker();
@@ -316,6 +378,8 @@ void app_ctx_refill_blister(bool add_pack) {
 }
 
 void app_ctx_adjust_blister(int delta) {
+  PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
   pill_adjust_blister(&s_ctx.st, delta);
   pill_storage_save_state(&s_ctx.st);
   prv_notify_worker();
@@ -324,6 +388,8 @@ void app_ctx_adjust_blister(int delta) {
 }
 
 void app_ctx_toggle_pause_today(void) {
+  PillLocalTime now = pill_time_now();
+  prv_reload_persisted(now.day_key, false);
   s_ctx.st.paused_today = !s_ctx.st.paused_today;
   if (s_ctx.st.paused_today) {
     s_ctx.st.pending_alert = false;
@@ -342,10 +408,18 @@ AppWorkerResult app_ctx_ensure_worker(void) {
 }
 
 AppWorkerResult app_ctx_restart_worker(void) {
-  if (app_worker_is_running()) {
-    app_worker_kill();
+  prv_cancel_worker_restart_timer();
+
+  if (!app_worker_is_running()) {
+    AppWorkerResult res = app_worker_launch();
+    prv_notify_ui();
+    return res;
   }
-  AppWorkerResult res = app_worker_launch();
+
+  AppWorkerResult res = app_worker_kill();
+  s_worker_restart_tries = 0;
+  s_worker_restart_timer =
+      app_timer_register(WORKER_RESTART_POLL_MS, prv_worker_restart_poll_cb, NULL);
   prv_notify_ui();
   return res;
 }

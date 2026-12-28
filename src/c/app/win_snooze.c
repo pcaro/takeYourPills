@@ -25,6 +25,7 @@ typedef struct {
   MenuLayer *menu_layer;
   WinSnoozeDoneCallback on_done;
   void *ctx;
+  bool is_preview;
   bool selected;
 } SnoozeWindowData;
 
@@ -107,11 +108,14 @@ static void prv_select_click(MenuLayer *menu_layer, MenuIndex *cell_index, void 
   uint16_t minutes = k_snooze_options[cell_index->row].minutes;
   WinSnoozeDoneCallback cb = data->on_done;
   void *cb_ctx = data->ctx;
+  bool is_preview = data->is_preview;
   Window *win = data->window;
   data->on_done = NULL;
   data->ctx = NULL;
 
-  app_ctx_snooze_manual(minutes);
+  if (!is_preview) {
+    app_ctx_snooze_manual(minutes);
+  }
   window_stack_remove(win, true);
 
   if (cb) {
@@ -152,11 +156,12 @@ static void prv_window_unload(Window *window) {
   window_destroy(window);
 }
 
-void win_snooze_push(WinSnoozeDoneCallback on_done, void *ctx) {
+void win_snooze_push(bool is_preview, WinSnoozeDoneCallback on_done, void *ctx) {
   SnoozeWindowData *data = calloc(1, sizeof(SnoozeWindowData));
   if (!data) {
     return;
   }
+  data->is_preview = is_preview;
   data->on_done = on_done;
   data->ctx = ctx;
 

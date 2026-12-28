@@ -261,7 +261,7 @@ PillTickResult pill_scheduler_tick(PillState *st, const PillConfig *cfg, const P
       st->next_due = 0;
       res.state_changed = true;
     } else if (is_quiet_time) {
-      pill_handle_quiet_defer(st, now);
+      pill_handle_quiet_defer(st, cfg, now);
       res.state_changed = true;
     } else {
       st->pending_alert = true;
@@ -322,6 +322,10 @@ void pill_record_dose(PillState *st, const PillConfig *cfg, PillLog *log, PillLo
 bool pill_undo_last_dose(PillState *st, const PillConfig *cfg, PillLog *log, PillLocalTime now) {
   if (!st || !cfg || !log || log->count == 0) {
     return false;
+  }
+
+  if (log->count > PILL_LOG_MAX) {
+    log->count = PILL_LOG_MAX;
   }
 
   if (st->current_day_key != now.day_key) {
@@ -453,12 +457,19 @@ void pill_handle_ignored_alert(PillState *st, const PillConfig *cfg, PillLocalTi
   }
 }
 
-void pill_handle_quiet_defer(PillState *st, PillLocalTime now) {
-  if (!st) {
+void pill_handle_quiet_defer(PillState *st, const PillConfig *cfg, PillLocalTime now) {
+  if (!st || !cfg) {
     return;
   }
   st->pending_alert = false;
-  st->next_due = now.utc_ts + PILL_QUIET_DEFER_MIN * PILL_SECONDS_PER_MINUTE;
+
+  uint16_t target_min =
+      prv_normalize_minute((int32_t)now.minute_of_day + PILL_QUIET_DEFER_MIN);
+  if (pill_is_in_night_window(target_min, cfg->night_start_min, cfg->night_end_min)) {
+    st->next_due = 0;
+  } else {
+    st->next_due = now.utc_ts + PILL_QUIET_DEFER_MIN * PILL_SECONDS_PER_MINUTE;
+  }
 }
 
 void pill_refill_blister(PillState *st, const PillConfig *cfg, int32_t now_ts, bool add_pack) {

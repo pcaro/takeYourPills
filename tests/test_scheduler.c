@@ -286,13 +286,41 @@ static void test_quiet_time_and_paused_today(void) {
   ASSERT_EQ_INT(t_1000.utc_ts + 10 * 60, st.next_due);
   ASSERT_EQ_INT(1, st.ignored_count);
 
-  // Direct pill_handle_quiet_defer
+  // Direct pill_handle_quiet_defer (outside night window)
   st.pending_alert = true;
   PillLocalTime t_1010 = make_time(0, k_day0_key, 10, 10);
-  pill_handle_quiet_defer(&st, t_1010);
+  pill_handle_quiet_defer(&st, &cfg, t_1010);
   ASSERT_TRUE(!st.pending_alert);
   ASSERT_EQ_INT(t_1010.utc_ts + 10 * 60, st.next_due);
   ASSERT_EQ_INT(1, st.ignored_count);
+
+  // Quiet defer landing in standard night window (00:00..08:00) -> next_due = 0
+  st.pending_alert = true;
+  PillLocalTime t_2355 = make_time(0, k_day0_key, 23, 55);
+  pill_handle_quiet_defer(&st, &cfg, t_2355);
+  ASSERT_TRUE(!st.pending_alert);
+  ASSERT_EQ_INT(0, st.next_due);
+
+  // Quiet defer landing in wraparound night window (23:00..07:00) -> next_due = 0
+  cfg.night_start_min = 1380;
+  cfg.night_end_min = 420;
+  st.pending_alert = true;
+  PillLocalTime t_2255 = make_time(0, k_day0_key, 22, 55);
+  pill_handle_quiet_defer(&st, &cfg, t_2255);
+  ASSERT_TRUE(!st.pending_alert);
+  ASSERT_EQ_INT(0, st.next_due);
+
+  // Quiet time via pill_scheduler_tick at 22:55 with wraparound night window -> next_due = 0
+  st.next_due = t_2255.utc_ts;
+  r = pill_scheduler_tick(&st, &cfg, &log, t_2255, false, true);
+  ASSERT_TRUE(!r.should_launch_alert);
+  ASSERT_TRUE(r.state_changed);
+  ASSERT_TRUE(!st.pending_alert);
+  ASSERT_EQ_INT(0, st.next_due);
+
+  // Restore defaults for paused_today check
+  pill_config_init_defaults(&cfg);
+  st.next_due = make_time(0, k_day0_key, 10, 20).utc_ts;
 
   // Paused today: does NOT launch alert
   st.paused_today = true;
@@ -501,6 +529,22 @@ static void test_undo_last_dose(void) {
   ASSERT_TRUE(pill_undo_last_dose(&st, &cfg, &log, t_0631));
   ASSERT_EQ_INT(0, st.wake_time);
   ASSERT_EQ_INT(0, st.next_due);
+
+  // Undo clamps corrupted log->count > PILL_LOG_MAX before indexing entries
+  pill_state_init_defaults(&st, &cfg, k_day0_key);
+  pill_log_init_empty(&log);
+  for (uint8_t i = 0; i < PILL_LOG_MAX; i++) {
+    log.entries[i] = (PillLogEntry){
+        .timestamp = k_day0_midnight + 30000 + (int32_t)i * 60,
+        .day_key = 20261227,
+        .source = PILL_SOURCE_MANUAL,
+    };
+  }
+  log.count = PILL_LOG_MAX + 5;
+  st.blister_remaining = 10;
+  ASSERT_TRUE(pill_undo_last_dose(&st, &cfg, &log, t_1005));
+  ASSERT_EQ_INT(PILL_LOG_MAX - 1, log.count);
+  ASSERT_EQ_INT(11, st.blister_remaining);
 }
 
 static void test_snooze_and_ignored_escalation(void) {

@@ -1,0 +1,7 @@
+build/
+node_modules/
+.pi/
+tests/test_runner
+tests/test_scheduler
+*.pbw
+.lock-waf*

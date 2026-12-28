@@ -1,0 +1,63 @@
+{
+  "name": "take-your-pills",
+  "author": "Pablo Caro Revuelta",
+  "version": "1.0.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {
+    "@rebble/clay": "^1.1.0"
+  },
+  "pebble": {
+    "displayName": "Take Your Pills",
+    "uuid": "7bd0b1fd-0eeb-4304-93b5-cbb77542cd15",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "gabbro"
+    ],
+    "capabilities": [
+      "configurable"
+    ],
+    "usesPermissions": [
+      "Internet",
+      "LocalNetwork"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "CFG_DOSES_PER_DAY",
+      "CFG_WAKE_DELAY_MIN",
+      "CFG_INTERVAL_HOURS",
+      "CFG_NIGHT_START_MIN",
+      "CFG_NIGHT_END_MIN",
+      "CFG_NIGHT_ADVANCE_MIN",
+      "CFG_DOUBLE_DOSE_GUARD_H",
+      "CFG_BLISTER_SIZE",
+      "CFG_BLISTER_REMAINING",
+      "CFG_BLISTER_LOW_THRESH",
+      "HA_SYNC_ACK",
+      "EVT_TYPE",
+      "EVT_TS",
+      "EVT_TAKEN_TODAY",
+      "EVT_DOSES_PER_DAY",
+      "EVT_BLISTER_REMAINING",
+      "EVT_BLISTER_SIZE",
+      "EVT_BLISTER_LOW",
+      "EVT_NEXT_DUE"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}

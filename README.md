@@ -2,6 +2,13 @@
 
 Recordatorio nativo de medicación para **Pebble Time 2 (`emery`)** y **Pebble Round 2 (`gabbro`)** con worker en segundo plano, control de blister, historial de 3 días y sincronización opcional con Home Assistant.
 
+## Capturas de pantalla
+
+| Plataforma | Inicio | Historial (3 días) | Pantalla de aviso |
+| --- | :---: | :---: | :---: |
+| **Pebble Time 2 (`emery`)** | ![Inicio en emery](docs/screenshots/emery-main.png) | ![Historial en emery](docs/screenshots/emery-history.png) | ![Aviso en emery](docs/screenshots/emery-alert.png) |
+| **Pebble Round 2 (`gabbro`)** | ![Inicio en gabbro](docs/screenshots/gabbro-main.png) | ![Historial en gabbro](docs/screenshots/gabbro-history.png) | ![Aviso en gabbro](docs/screenshots/gabbro-alert.png) |
+
 ## Qué hace
 
 - **Avisos ligados a tu ritmo de sueño**: un worker en segundo plano escucha Pebble Health y programa la primera dosis tras despertarte (`15 min` por defecto; si no hay datos de sueño, usa el fin de la ventana nocturna). Las dosis siguientes se programan sumando el intervalo configurado (`12 h` por defecto).

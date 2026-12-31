@@ -10,9 +10,10 @@
 #include "win_main.h"
 #include "win_snooze.h"
 
-#define ALERT_IGNORE_TIMEOUT_MS 45000
-#define ALERT_TAKEN_TOAST_MS    2000
-#define ALERT_SNOOZE_TOAST_MS   1500
+#define ALERT_IGNORE_TIMEOUT_MS  45000
+#define ALERT_CONFIRM_TIMEOUT_MS 5000
+#define ALERT_TAKEN_TOAST_MS     2000
+#define ALERT_SNOOZE_TOAST_MS    1500
 
 static const uint32_t k_strong_vibe_segments[] = {300, 120, 300, 120, 500};
 
@@ -26,9 +27,11 @@ typedef struct {
   Window *window;
   Layer *canvas_layer;
   AppTimer *timer;
+  AppTimer *confirm_timer;
   AlertMode mode;
   bool is_preview;
   bool handled;
+  bool confirm_pending;
   uint16_t snooze_minutes;
   int32_t preview_next_due;
   uint8_t preview_blister_remaining;
@@ -38,7 +41,42 @@ typedef struct {
 static bool s_alert_active = false;
 static Window *s_alert_window = NULL;
 
+static void prv_cancel_confirm_timer(AlertWindowData *data) {
+  if (data && data->confirm_timer) {
+    app_timer_cancel(data->confirm_timer);
+    data->confirm_timer = NULL;
+  }
+}
+
+static void prv_reset_confirm(AlertWindowData *data) {
+  if (!data) {
+    return;
+  }
+  prv_cancel_confirm_timer(data);
+  if (data->confirm_pending) {
+    data->confirm_pending = false;
+    if (data->canvas_layer) {
+      layer_mark_dirty(data->canvas_layer);
+    }
+  }
+}
+
+static void prv_confirm_timeout_cb(void *context) {
+  AlertWindowData *data = (AlertWindowData *)context;
+  if (!data) {
+    return;
+  }
+  data->confirm_timer = NULL;
+  if (data->confirm_pending && !data->handled) {
+    data->confirm_pending = false;
+    if (data->canvas_layer) {
+      layer_mark_dirty(data->canvas_layer);
+    }
+  }
+}
+
 static void prv_cancel_timer(AlertWindowData *data) {
+  prv_cancel_confirm_timer(data);
   if (data && data->timer) {
     app_timer_cancel(data->timer);
     data->timer = NULL;
@@ -143,7 +181,10 @@ static void prv_draw_active(GContext *ctx, GRect bounds, const AlertWindowData *
   char sub_buf[28];
   sub_buf[0] = '\0';
   GColor sub_color = GColorDarkGray;
-  if (data->is_preview) {
+  if (data->confirm_pending) {
+    snprintf(sub_buf, sizeof(sub_buf), "Pulsa otra vez");
+    sub_color = GColorDarkCandyAppleRed;
+  } else if (data->is_preview) {
     snprintf(sub_buf, sizeof(sub_buf), "Modo prueba");
     sub_color = GColorCobaltBlue;
   } else if (app_ctx->st.ignored_count > 0) {
@@ -181,15 +222,16 @@ static void prv_draw_active(GContext *ctx, GRect bounds, const AlertWindowData *
                      GRect(162, 72, 72, 20), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 
-  // SELECT: Tomada (highlighted green pill)
-  graphics_context_set_fill_color(ctx, GColorIslamicGreen);
+  // SELECT: Tomada / Confirmar (2-step double press)
+  graphics_context_set_fill_color(
+      ctx, data->confirm_pending ? GColorChromeYellow : GColorIslamicGreen);
   graphics_fill_rect(ctx, GRect(164, 100, 82, 50), 6, GCornersAll);
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, data->confirm_pending ? GColorBlack : GColorWhite);
   graphics_fill_circle(ctx, GPoint(205, 112), 4);
-  graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, "Tomada", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(166, 122, 78, 20), GTextOverflowModeTrailingEllipsis,
-                     GTextAlignmentCenter, NULL);
+  graphics_context_set_text_color(ctx, data->confirm_pending ? GColorBlack : GColorWhite);
+  graphics_draw_text(ctx, data->confirm_pending ? "Confirmar" : "Tomada",
+                     fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), GRect(166, 122, 78, 20),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 
   // DOWN: Inicio
   graphics_context_set_text_color(ctx, GColorWhite);
@@ -257,14 +299,16 @@ static void prv_draw_active(GContext *ctx, GRect bounds, const AlertWindowData *
                      GRect(strip_x + 2, 32, strip_w - 4, 20), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 
-  // SELECT: Tomada
-  graphics_context_set_fill_color(ctx, GColorIslamicGreen);
+  // SELECT: Tomada / Confirmar (2-step double press)
+  graphics_context_set_fill_color(
+      ctx, data->confirm_pending ? GColorChromeYellow : GColorIslamicGreen);
   graphics_fill_rect(ctx, GRect(strip_x + 3, 82, strip_w - 6, 64), 6, GCornersAll);
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, data->confirm_pending ? GColorBlack : GColorWhite);
   graphics_fill_circle(ctx, GPoint(strip_x + strip_w / 2, 98), 4);
-  graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, "Tomada", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(strip_x + 4, 110, strip_w - 8, 20), GTextOverflowModeTrailingEllipsis,
+  graphics_context_set_text_color(ctx, data->confirm_pending ? GColorBlack : GColorWhite);
+  graphics_draw_text(ctx, data->confirm_pending ? "Confirmar" : "Tomada",
+                     fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(strip_x + 2, 110, strip_w - 4, 20), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 
   // DOWN: Inicio
@@ -430,6 +474,7 @@ static void prv_up_click_handler(ClickRecognizerRef recognizer, void *context) {
   if (!data || data->handled) {
     return;
   }
+  prv_reset_confirm(data);
   prv_cancel_timer(data);
   vibes_cancel();
   win_snooze_push(data->is_preview, prv_on_snooze_done, data);
@@ -441,9 +486,21 @@ static void prv_select_click_handler(ClickRecognizerRef recognizer, void *contex
   if (!data || data->handled) {
     return;
   }
-  prv_cancel_timer(data);
-  vibes_cancel();
 
+  if (!data->confirm_pending) {
+    data->confirm_pending = true;
+    vibes_cancel();
+    vibes_short_pulse();
+    prv_cancel_confirm_timer(data);
+    data->confirm_timer = app_timer_register(ALERT_CONFIRM_TIMEOUT_MS, prv_confirm_timeout_cb, data);
+    if (data->canvas_layer) {
+      layer_mark_dirty(data->canvas_layer);
+    }
+    return;
+  }
+
+  prv_cancel_timer(data);
+  data->confirm_pending = false;
   data->handled = true;
   data->mode = ALERT_MODE_TAKEN;
   if (data->is_preview) {
@@ -459,6 +516,8 @@ static void prv_select_click_handler(ClickRecognizerRef recognizer, void *contex
     app_ctx_record_dose(PILL_SOURCE_ALERT);
   }
 
+  app_ctx_vibe_dose_confirmed();
+
   if (data->canvas_layer) {
     layer_mark_dirty(data->canvas_layer);
   }
@@ -471,6 +530,7 @@ static void prv_down_click_handler(ClickRecognizerRef recognizer, void *context)
   if (!data || data->handled) {
     return;
   }
+  prv_reset_confirm(data);
   prv_cancel_timer(data);
   vibes_cancel();
 
@@ -491,6 +551,10 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *context)
   (void)recognizer;
   AlertWindowData *data = (AlertWindowData *)context;
   if (!data) {
+    return;
+  }
+  if (!data->handled && data->confirm_pending) {
+    prv_reset_confirm(data);
     return;
   }
   prv_cancel_timer(data);
@@ -566,6 +630,7 @@ static void prv_window_disappear(Window *window) {
     return;
   }
   if (data->mode == ALERT_MODE_ACTIVE) {
+    data->confirm_pending = false;
     prv_cancel_timer(data);
   }
 }

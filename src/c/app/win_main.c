@@ -108,7 +108,7 @@ static void prv_on_ctx_change(void) {
 static void prv_confirm_take_cb(void *context) {
   (void)context;
   app_ctx_record_dose(PILL_SOURCE_MANUAL);
-  vibes_short_pulse();
+  app_ctx_vibe_dose_confirmed();
 }
 
 static void prv_confirm_undo_cb(void *context) {
@@ -403,9 +403,21 @@ static void prv_select_click(MenuLayer *menu_layer, MenuIndex *cell_index, void 
         snprintf(body, sizeof(body), "Última a las %s. ¿Tomar otra?", hm);
         win_confirm_push("¿Doble toma?", body, "Sí, tomar", prv_confirm_take_cb, NULL);
       } else {
-        app_ctx_record_dose(PILL_SOURCE_MANUAL);
-        vibes_short_pulse();
-        prv_refresh_ui(data);
+        int32_t day_key = (now.day_key > 0) ? now.day_key : app_ctx->st.current_day_key;
+        uint8_t taken_today = pill_count_doses_for_day(&app_ctx->log, day_key);
+        uint8_t total_doses = (app_ctx->cfg.doses_per_day > 0) ? app_ctx->cfg.doses_per_day : 1;
+        uint8_t dose_num = (uint8_t)(taken_today + 1);
+        uint8_t rem = app_ctx->st.blister_remaining;
+        uint8_t next_rem = (rem > 0) ? (uint8_t)(rem - 1) : 0;
+        char body[96];
+        if (rem > 0) {
+          snprintf(body, sizeof(body), "¿Registrar toma %u de %u? (Blister: %u)",
+                   (unsigned)dose_num, (unsigned)total_doses, (unsigned)next_rem);
+        } else {
+          snprintf(body, sizeof(body), "¿Registrar toma %u de %u?",
+                   (unsigned)dose_num, (unsigned)total_doses);
+        }
+        win_confirm_push("¿Confirmar toma?", body, "Sí, tomar", prv_confirm_take_cb, NULL);
       }
       break;
     }

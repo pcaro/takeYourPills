@@ -26,10 +26,10 @@ Recordatorio nativo de medicación para **Pebble Time 2 (`emery`)** y **Pebble R
 
 | Botón | Acción |
 | --- | --- |
-| `SELECT` | Marcar dosis como **Tomada**, descontar 1 del blister y programar la siguiente toma |
+| `SELECT` (x2) | Primera pulsación arma **Confirmar** (5 s); segunda pulsación marca la dosis como **Tomada** con vibración de confirmación, descuenta 1 del blister y programa la siguiente |
 | `UP` | Abrir selector **Posponer aviso** (`15 min`, `30 min`, `1 hora`, `2 horas`) |
 | `DOWN` | Ir a **Inicio** (panel principal) |
-| `BACK` o esperar 45 s | Descartar y programar reintento automático (`10 / 20 / 40 / 60 min`) |
+| `BACK` o esperar 45 s | Si estaba armando confirmación, la cancela; si no, descarta y programa reintento automático (`10 / 20 / 40 / 60 min`) |
 
 ### Modo normal (`Inicio`)
 
@@ -37,7 +37,7 @@ La cabecera muestra las tomas de hoy (`Hoy X/Y`), la próxima hora prevista y el
 
 | Opción | Qué hace |
 | --- | --- |
-| **Tomar ahora** | Registra una dosis manual (pide confirmación si ya tomaste una dentro del margen de doble toma) |
+| **Tomar ahora** | Pide confirmación (con aviso extra si ya tomaste una dentro del margen de doble toma) y registra la dosis manual con vibración de confirmación |
 | **Historial (3 días)** | Muestra las tomas de `Hoy`, `Ayer` y `Anteayer` con hora y origen |
 | **Deshacer última toma** | Elimina la última toma registrada y suma 1 pastilla al blister tras confirmar |
 | **Blister: X/Y** | Reinicia el contador al tamaño del blister (`Nuevo blister`) tras confirmar |

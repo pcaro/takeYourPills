@@ -423,3 +423,13 @@ AppWorkerResult app_ctx_restart_worker(void) {
   prv_notify_ui();
   return res;
 }
+
+void app_ctx_vibe_dose_confirmed(void) {
+  static const uint32_t k_dose_confirmed_segments[] = {140, 80, 140, 80, 340};
+  VibePattern pat = {
+      .durations = k_dose_confirmed_segments,
+      .num_segments = ARRAY_LENGTH(k_dose_confirmed_segments),
+  };
+  vibes_cancel();
+  vibes_enqueue_custom_pattern(pat);
+}

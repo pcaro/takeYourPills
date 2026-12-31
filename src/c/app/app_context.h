@@ -35,3 +35,5 @@ void app_ctx_toggle_pause_today(void);
 
 AppWorkerResult app_ctx_ensure_worker(void);
 AppWorkerResult app_ctx_restart_worker(void);
+
+void app_ctx_vibe_dose_confirmed(void);
